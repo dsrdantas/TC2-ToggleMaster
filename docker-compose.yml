@@ -1,0 +1,171 @@
+services:
+  auth_db:
+    image: postgres:15
+    container_name: auth_db
+    networks:
+      - tm_net
+    environment:
+      POSTGRES_USER: tm_user
+      POSTGRES_PASSWORD: tm_pass_49
+      POSTGRES_DB: auth_db
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tm_user", "-d", "auth_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - auth_data:/var/lib/postgresql/data
+      - ../auth-service/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5435:5432"
+  flag_db:
+    image: postgres:15
+    container_name: flag_db
+    networks:
+      - tm_net
+    environment:
+      POSTGRES_USER: tm_user
+      POSTGRES_PASSWORD: tm_pass_49
+      POSTGRES_DB: flags_db
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tm_user", "-d", "flags_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - flag_data:/var/lib/postgresql/data
+      - ../flag-service/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5434:5432"
+  targeting_db:
+    image: postgres:15
+    container_name: targeting_db
+    networks:
+      - tm_net
+    environment:
+      POSTGRES_USER: tm_user
+      POSTGRES_PASSWORD: tm_pass_49
+      POSTGRES_DB: targeting_db
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tm_user", "-d", "targeting_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - targeting_data:/var/lib/postgresql/data
+      - ../targeting-service/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5436:5432"
+  localstack:
+    image: localstack/localstack:3.0
+    container_name: localstack
+    networks:
+      - tm_net
+    environment:
+      SERVICES: sqs,dynamodb
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    ports:
+      - "4566:4566"
+    volumes:
+      - localstack_data:/var/lib/localstack
+      - ./localstack-init:/etc/localstack/init/ready.d
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    networks:
+      - tm_net
+    ports:
+      - "6379:6379"
+  auth-service:
+    build: ../auth-service
+    container_name: auth-service
+    networks:
+      - tm_net
+    restart: always
+    depends_on:
+      - auth_db
+    environment:
+      PORT: 8001
+      MASTER_KEY: admin-secreto-123
+      DATABASE_URL: postgres://tm_user:tm_pass_49@auth_db:5432/auth_db
+    ports:
+      - "8001:8001"
+  flag-service:
+    build: ../flag-service
+    container_name: flag-service
+    networks:
+      - tm_net
+    depends_on:
+      - flag_db
+      - auth-service
+    environment:
+      DATABASE_URL: postgres://tm_user:tm_pass_49@flag_db:5432/flags_db
+      AUTH_SERVICE_URL: http://auth-service:8001
+      PORT: 8002
+    ports:
+      - "8002:8002"
+  targeting-service:
+    build: ../targeting-service
+    container_name: targeting-service
+    networks:
+      - tm_net
+    depends_on:
+      - targeting_db
+      - auth-service
+    environment:
+      PORT: 8003
+      DATABASE_URL: postgres://tm_user:tm_pass_49@targeting_db:5432/targeting_db
+      AUTH_SERVICE_URL: http://auth-service:8001
+    ports:
+      - "8003:8003"
+  evaluation-service:
+    build: ../evaluation-service
+    container_name: evaluation-service
+    networks:
+      - tm_net
+    depends_on:
+      - redis
+      - localstack
+      - flag-service
+      - targeting-service
+    environment:
+      PORT: 8004
+      REDIS_URL: redis://redis:6379
+      FLAG_SERVICE_URL: http://flag-service:8002
+      TARGETING_SERVICE_URL: http://targeting-service:8003
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_REGION: us-east-1
+      SERVICE_API_KEY: tm_key_533953d39779d81287340e36ddb82257d3b93a5342d6668fc4561987e847491a
+      AWS_SQS_URL: http://localstack:4566/000000000000/evaluation-events
+      AWS_SQS_ENDPOINT: http://localstack:4566
+    ports:
+      - "8004:8004"
+  analytics-service:
+    build: ../analytics-service
+    container_name: analytics-service
+    networks:
+      - tm_net
+    depends_on:
+      - localstack
+    environment:
+      PORT: 8005
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_SQS_URL: http://localstack:4566/000000000000/evaluation-events
+      AWS_SQS_ENDPOINT: http://localstack:4566
+      AWS_DYNAMODB_TABLE: ToggleMasterAnalytics
+      AWS_DYNAMODB_ENDPOINT: http://localstack:4566
+    ports:
+      - "8005:8005"
+networks:
+  tm_net:
+    driver: bridge
+volumes:
+  localstack_data:
+  auth_data:
+  flag_data:
+  targeting_data:
