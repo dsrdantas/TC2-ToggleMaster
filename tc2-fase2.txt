@@ -1,0 +1,14 @@
+Participantes: 
+Daniel da Silva Rodrigues Dantas RM367539 - Discord: pl0c_
+Thiago Viegas RM367590 - Discord: oviegas_60314
+
+https://github.com/dsrdantas/TC2-ToggleMaster
+https://github.com/dsrdantas/targeting-service
+https://github.com/dsrdantas/flag-service
+https://github.com/dsrdantas/evaluation-service
+https://github.com/dsrdantas/auth-service
+https://github.com/dsrdantas/analytics-service
+
+
+Video
+https://github.com/dsrdantas/TC2-ToggleMaster/video-tc2-fase2.avi

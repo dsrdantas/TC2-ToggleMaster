@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: evaluation
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: evaluation-service-secret
+  namespace: default
+type: Opaque
+stringData:
+  DATABASE_URL: postgres://targeting_db:d728bd987dc618225b7d2e24e6@targeting-db.cw4ftbtniis6.us-east-1.rds.amazonaws.com:5432/targeting_db
+  REDIS_URL: redis://redis:6379
+  SERVICE_API_KEY: tm_key_533953d39779d81287340e36ddb82257d3b93a5342d6668fc4561987e847491a
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: evaluation-service-config
+  namespace: default
+data:
+  PORT: "8004"
+  AUTH_SERVICE_URL: http://auth-service.auth.svc.cluster.local:8001
+  AWS_SQS_URL: https://sqs.us-east-1.amazonaws.com/378837707838/evaluation-events
+  AWS_REGION: us-east-1
+  FLAG_SERVICE_URL: http://flag-service.flag.svc.cluster.local:8002
+  TARGETING_SERVICE_URL: http://targeting-service.targeting.svc.cluster.local:8003
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: evaluation-service
+  namespace: default
+  labels:
+    app: evaluation-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: evaluation-service
+  template:
+    metadata:
+      labels:
+        app: evaluation-service
+    spec:
+      containers:
+        - name: evaluation-service
+          image: 378837707838.dkr.ecr.us-east-1.amazonaws.com/tc2togglemaster/evaluationservice:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8004
+          envFrom:
+            - configMapRef:
+                name: evaluation-service-config
+            - secretRef:
+                name: evaluation-service-secret
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8004
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8004
+            initialDelaySeconds: 15
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: evaluation-service
+  namespace: default
+spec:
+  type: ClusterIP
+  selector:
+    app: evaluation-service
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8004
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: evaluation-service-hpa
+  namespace: default
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: evaluation-service
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 75
